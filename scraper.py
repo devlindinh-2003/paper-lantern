@@ -20,6 +20,13 @@ from urllib3.util.retry import Retry
 ARTICLES_API = "https://support.optisigns.com/api/v2/help_center/en-us/articles.json"
 ARTICLES_FOLDER = Path("articles")
 PAGE_SIZE = 100  # the most Zendesk returns in one request
+# A sales sentence that ends many articles. It would only distract the assistant.
+AD_SENTENCE = re.compile(r"OptiSigns is (?:the|a) leader in \[digital signage software\]\([^)]*\)\.[ \t]*")
+# The tags an image can sit in. See html_to_markdown.
+INLINE_IMAGE_PARENTS = [
+    "h1", "h2", "h3", "h4", "h5", "h6", "td", "th",
+    "a", "p", "li", "div", "figure", "strong", "em", "u",
+]
 
 
 def fetch_articles(limit=None):
@@ -44,6 +51,55 @@ def fetch_articles(limit=None):
     return articles
 
 
+def replace_videos_with_links(soup):
+    """Markdown can't embed a video, so turn each one into a normal link."""
+    for video in soup(["iframe", "video"]):
+        source = video.find("source")
+        address = video.get("src") or (source.get("src") if source else None)
+        if not address:
+            video.decompose()
+            continue
+        if address.startswith("//"):
+            address = "https:" + address
+        link = soup.new_tag("a", href=address)
+        link.string = video.get("title") or "Embedded video"
+        paragraph = soup.new_tag("p")
+        paragraph.append(link)
+        video.replace_with(paragraph)
+
+
+def tidy_bold_and_italics(soup):
+    """Join neighbouring bold or italic pieces, which would print as "**a****b**"."""
+    # <span> only carries colours and fonts, and it hides which pieces are neighbours.
+    for span in soup("span"):
+        span.unwrap()
+    for names in (["strong", "b"], ["em", "i"]):
+        for tag in soup(names):
+            if tag.find_parent(names):  # bold inside bold
+                tag.unwrap()
+        for tag in soup(names):
+            if tag.parent is None:  # already joined to an earlier piece
+                continue
+            while getattr(tag.next_sibling, "name", None) in names:
+                neighbour = tag.next_sibling
+                tag.extend(list(neighbour.contents))
+                neighbour.decompose()
+
+
+def turn_callout_boxes_into_quotes(soup):
+    """Note and tip boxes are one-column tables. A quote block reads much better."""
+    for table in soup("table"):
+        rows = table.find_all("tr")
+        cells = [row.find_all(["td", "th"], recursive=False) for row in rows]
+        if not rows or table.find("th") or any(len(row_cells) != 1 for row_cells in cells):
+            continue  # a real table with columns, so leave it alone
+        quote = soup.new_tag("blockquote")
+        for row_cells in cells:
+            row_cells[0].name = "div"
+            quote.append(row_cells[0].extract())
+        (table.find_parent("figure") or table).replace_with(quote)
+
+
 def clean_html(html):
     """Remove what readers don't see, and tidy what would convert badly."""
     soup = BeautifulSoup(html or "", "html.parser")
@@ -51,19 +107,13 @@ def clean_html(html):
     for tag in soup(["script", "style", "nav", "noscript", "button", "form"]):
         tag.decompose()
 
-    # Markdown has no embedded videos, so turn each one into a normal link.
-    for iframe in soup("iframe"):
-        address = iframe.get("src", "")
-        if not address:
-            iframe.decompose()
-            continue
-        if address.startswith("//"):
-            address = "https:" + address
-        link = soup.new_tag("a", href=address)
-        link.string = iframe.get("title") or "Embedded video"
-        paragraph = soup.new_tag("p")
-        paragraph.append(link)
-        iframe.replace_with(paragraph)
+    # Inside code, a <br> is a plain new line.
+    for line_break in soup.select("pre br"):
+        line_break.replace_with("\n")
+
+    replace_videos_with_links(soup)
+    tidy_bold_and_italics(soup)
+    turn_callout_boxes_into_quotes(soup)
 
     for heading in soup(["h1", "h2", "h3", "h4", "h5", "h6"]):
         # Headings are already bold, so "## **Title**" becomes "## Title".
@@ -82,7 +132,8 @@ def code_language(pre_tag):
     for tag in tags:
         for class_name in tag.get("class", []):
             if class_name.startswith("language-"):
-                return class_name.removeprefix("language-")
+                language = class_name.removeprefix("language-")
+                return "" if language == "auto" else language
     return ""
 
 
@@ -94,10 +145,12 @@ def html_to_markdown(html):
         bullets="-",
         escape_underscores=False,
         code_language_callback=code_language,
-        keep_inline_images_in=["h1", "h2", "h3", "h4", "h5", "h6", "td", "th"],
+        # Without this, images inside headings and table cells are reduced to text.
+        keep_inline_images_in=INLINE_IMAGE_PARENTS,
     )
     markdown = markdown.replace("\u00a0", " ")  # non-breaking spaces
     markdown = markdown.replace("\u200b", "")  # invisible zero-width spaces
+    markdown = AD_SENTENCE.sub("", markdown)
 
     # Outside code blocks, drop trailing spaces and repeated blank lines.
     lines = []
