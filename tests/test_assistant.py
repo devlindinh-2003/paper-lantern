@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+import httpx2
 import pytest
 from google.genai import errors, types
 
@@ -51,3 +52,39 @@ def test_busy_model_falls_back_to_the_next_one():
 def test_other_errors_are_not_hidden():
     with pytest.raises(errors.APIError):
         assistant.generate(fake_client(400), "hi", None)
+
+
+def test_clear_message_when_every_model_is_busy():
+    def generate_content(model, contents, config):
+        if model == assistant.MODELS[0]:
+            raise httpx2.ReadTimeout("too slow")
+        raise errors.APIError(503, {})
+
+    client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+    with pytest.raises(SystemExit, match="try again"):
+        assistant.generate(client, "hi", None)
+
+
+def answer_with_sources(text, used):
+    """An answer where search found articles 0 to 4 and the model used some of them."""
+    chunks = [{"retrieved_context": {"text": f"Hi\n\nArticle URL: https://x.com/{n}\n"}} for n in range(5)]
+    return types.GenerateContentResponse(candidates=[{
+        "content": {"parts": [{"text": text}]},
+        "grounding_metadata": {
+            "grounding_chunks": chunks,
+            "grounding_supports": [{"grounding_chunk_indices": used}],
+        },
+    }])
+
+
+def test_forgotten_citations_are_added_from_the_articles_used():
+    assert assistant.add_citations(answer_with_sources("Do this.", [1, 1, 3])) == (
+        "Do this.\n\nArticle URL: https://x.com/1\n\nArticle URL: https://x.com/3"
+    )
+    assert assistant.add_citations(answer_with_sources("Hi", [0, 1, 2, 3])).count("Article URL:") == 3
+
+
+def test_answers_with_citations_or_without_sources_are_not_changed():
+    cited = "Do this.\n\nArticle URL: https://x.com/9"
+    assert assistant.add_citations(answer_with_sources(cited, [1])) == cited
+    assert assistant.add_citations(answer_with_sources("I don't know.", [])) == "I don't know."
