@@ -66,8 +66,11 @@ def test_clear_message_when_every_model_is_busy():
 
 
 def answer_with_sources(text, used):
-    """An answer where search found articles 0 to 4 and the model used some of them."""
-    chunks = [{"retrieved_context": {"text": f"Hi\n\nArticle URL: https://x.com/{n}\n"}} for n in range(5)]
+    """An answer where search found articles 0 to 4 and the model used some of them.
+
+    The chunks have no line breaks, because Gemini returns them that way.
+    """
+    chunks = [{"retrieved_context": {"text": f"# Hi Article URL: https://x.com/{n} ## Setup"}} for n in range(5)]
     return types.GenerateContentResponse(candidates=[{
         "content": {"parts": [{"text": text}]},
         "grounding_metadata": {

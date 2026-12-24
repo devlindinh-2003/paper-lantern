@@ -76,7 +76,8 @@ def add_citations(response):
     for support in grounding.grounding_supports or []:
         for index in support.grounding_chunk_indices or []:
             source = chunks[index].retrieved_context
-            match = re.search(r"^Article URL: (\S+)", (source and source.text) or "", re.MULTILINE)
+            # Gemini returns a chunk as one long line, so the address can be anywhere in it.
+            match = re.search(r"Article URL: (\S+)", (source and source.text) or "")
             if match and match[1] not in urls:
                 urls.append(match[1])
     lines = [f"Article URL: {url}" for url in urls[:MAX_CITATIONS]]
