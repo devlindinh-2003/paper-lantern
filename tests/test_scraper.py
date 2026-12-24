@@ -122,3 +122,15 @@ def test_fetch_follows_pages_and_respects_limit(monkeypatch):
     monkeypatch.setattr(scraper.requests, "Session", FakeSession)
     assert scraper.fetch_articles() == [1, 2, 3]
     assert scraper.fetch_articles(limit=1) == [1]
+
+
+def test_jump_links_keep_their_targets():
+    html = (
+        '<p><a href="#Set%20up">Setup</a> <a href="#Limits">Limits</a> <a href="#Gone">Gone</a></p>'
+        '<p><a name="Set up"></a></p><h2>Setup</h2><h2 id="Limits"><strong>Limits</strong></h2>'
+        '<h2 id="unused">Other</h2>'
+    )
+    assert scraper.html_to_markdown(html) == (
+        "[Setup](#Set%20up) [Limits](#Limits) [Gone](#Gone)\n\n"
+        '<a id="Set up"></a>\n\n## Setup\n\n<a id="Limits"></a>\n\n## Limits\n\n## Other'
+    )

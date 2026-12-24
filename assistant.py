@@ -3,15 +3,19 @@
 Run it with:  python assistant.py "How do I add a YouTube video?"
 """
 
+import re
 import sys
 
+import httpx2
 from google.genai import errors, types
 
 from gemini import connect, find_store
 
 # All have a free tier. A busy model is skipped and the next one is asked.
 MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
-ANSWER_TIMEOUT = 60_000  # milliseconds to wait for one model
+ANSWER_TIMEOUT = 30_000  # milliseconds to wait for one model
+
+MAX_CITATIONS = 3
 
 # Copied word for word from the brief.
 SYSTEM_PROMPT = """You are OptiBot, the customer-support bot for OptiSigns.com.
@@ -39,7 +43,7 @@ def ask(question):
         ),
     )
     response = generate(client, question, config)
-    return response.text, source_files(response)
+    return add_citations(response), source_files(response)
 
 
 def generate(client, question, config):
@@ -49,15 +53,39 @@ def generate(client, question, config):
             return client.models.generate_content(model=model, contents=question, config=config)
         except errors.APIError as error:
             # 429 is "over your limit" and 5xx is "busy". Anything else is a real mistake.
-            busy = error.code == 429 or error.code >= 500
-            if not busy or model == MODELS[-1]:
+            if error.code != 429 and error.code < 500:
                 raise
-            print(f"{model} is busy, trying the next model.", file=sys.stderr)
+        except httpx2.TimeoutException:
+            pass  # too slow counts as busy
+        print(f"{model} is busy or over its limit.", file=sys.stderr)
+    raise SystemExit("Gemini can't answer right now. Please try again in a few minutes.")
+
+
+def add_citations(response):
+    """Return the answer, adding "Article URL:" lines if the model left them out.
+
+    Smaller models sometimes forget them. Only the articles that Gemini reports it
+    based the answer on are added, so an answer without sources stays as it is.
+    """
+    answer = response.text or "Gemini returned an empty answer. Please ask again."
+    grounding = response.candidates[0].grounding_metadata if response.candidates else None
+    if "Article URL:" in answer or not grounding:
+        return answer
+    chunks = grounding.grounding_chunks or []
+    urls = []
+    for support in grounding.grounding_supports or []:
+        for index in support.grounding_chunk_indices or []:
+            source = chunks[index].retrieved_context
+            match = re.search(r"^Article URL: (\S+)", (source and source.text) or "", re.MULTILINE)
+            if match and match[1] not in urls:
+                urls.append(match[1])
+    lines = [f"Article URL: {url}" for url in urls[:MAX_CITATIONS]]
+    return "\n\n".join([answer, *lines])
 
 
 def source_files(response):
     """List the files behind the answer, as reported by Gemini rather than by the model's text."""
-    grounding = response.candidates[0].grounding_metadata
+    grounding = response.candidates[0].grounding_metadata if response.candidates else None
     chunks = (grounding.grounding_chunks if grounding else None) or []
     names = [chunk.retrieved_context.title for chunk in chunks if chunk.retrieved_context]
     return list(dict.fromkeys(names))  # removes repeats and keeps the order

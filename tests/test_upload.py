@@ -61,6 +61,9 @@ def test_new_file_is_added_then_skipped(gemini, article, capsys):
     assert upload.upload([article]) == {"added": 1}
     assert "Files embedded: 1, chunks embedded: about 1 (estimate)" in capsys.readouterr().out
     assert upload.upload([article]) == {"skipped": 1}
+    log = capsys.readouterr().out
+    assert "Files embedded: 0, chunks embedded: about 0 (estimate)" in log
+    assert "Up to date in the store: 1 articles, about 1 chunks (estimate)" in log
     assert len(gemini.saved) == 1
     assert len(gemini.stores) == 1
 

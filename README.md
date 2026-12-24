@@ -28,7 +28,7 @@ pip install -r requirements-dev.txt && python -m pytest   # tests
 - **Chunking:** up to 400 tokens per chunk (about one short section) with 40 overlapping, so a cut sentence isn't lost. The `Article URL:` line is repeated about every 100 words so most chunks can be cited.
 - **Counts:** files and chunks are logged. Gemini doesn't report chunks, so that number is estimated (about 4 characters per token).
 - **Only changes are uploaded:** each file's SHA-256 hash is saved in the store, so no local state is needed.
-- **Busy models:** if Gemini 3.8 Flash is busy or over its limit, another Flash model answers.
+- **Busy models:** if Gemini 3.8 Flash is busy or over its limit, another Flash model answers. `assistant.py` adds the `Article URL:` lines if a model forgets them.
 
 ## Daily job
 

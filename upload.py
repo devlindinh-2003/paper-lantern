@@ -97,7 +97,7 @@ def upload_text(client, store, filename, text):
 
 
 def sync_file(client, store, path, stored):
-    """Bring one file up to date. Return what happened and how many chunks were embedded.
+    """Bring one file up to date. Return what happened and about how many chunks the file has.
 
     `stored` is the list of documents in the store that have this file's name.
     """
@@ -115,7 +115,7 @@ def sync_file(client, store, path, stored):
         return "failed", 0
 
     if current:
-        return "skipped", 0
+        return "skipped", estimate_chunks(text)
     return ("updated" if stored else "added"), estimate_chunks(text)
 
 
@@ -134,9 +134,11 @@ def upload(paths):
         results = list(pool.map(lambda path: sync_file(client, store, path, stored[path.name]), paths))
 
     counts = Counter(outcome for outcome, _ in results)
-    chunks = sum(file_chunks for _, file_chunks in results)
+    embedded = sum(chunks for outcome, chunks in results if outcome in ("added", "updated"))
+    total = sum(chunks for _, chunks in results)
     print(f"Store: {store.name}")
-    print(f"Files embedded: {counts['added'] + counts['updated']}, chunks embedded: about {chunks} (estimate)")
+    print(f"Files embedded: {counts['added'] + counts['updated']}, chunks embedded: about {embedded} (estimate)")
+    print(f"Up to date in the store: {len(results) - counts['failed']} articles, about {total} chunks (estimate)")
     print(", ".join(f"{name}: {counts[name]}" for name in ["added", "updated", "skipped", "failed"]))
     return counts
 
