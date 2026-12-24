@@ -11,6 +11,7 @@ It reads the Zendesk Help Center API, which returns only each article's body, so
 - **Chunking:** Gemini splits each article into chunks of up to 400 tokens (roughly one short section), with 40 tokens repeated between neighbours so a sentence cut in two isn't lost. The `Article URL:` line is repeated about every 100 words, so most chunks carry the address the assistant has to cite.
 - **Counts:** the script logs how many files and chunks were embedded. Gemini doesn't report its chunk count, so that number is an estimate from the text length (about 4 characters per token).
 - **Only changes are uploaded:** a fingerprint (SHA-256 hash) of each article is saved in the store next to it. The next run compares fingerprints, so it needs no files from the last run.
+- **Answering:** the assistant asks Gemini 3.8 Flash. If that model is busy or over its limit, it asks an older or lighter Flash model.
 
 ## Setup
 
