@@ -1,6 +1,9 @@
 """Tests for the assistant that don't need a key."""
 
-from google.genai import types
+from types import SimpleNamespace
+
+import pytest
+from google.genai import errors, types
 
 import assistant
 
@@ -28,3 +31,23 @@ def test_source_files_are_listed_once():
 
 def test_no_sources_is_allowed():
     assert assistant.source_files(types.GenerateContentResponse(candidates=[{}])) == []
+
+
+def fake_client(error_code):
+    """A Gemini where the first model always fails with the given error."""
+
+    def generate_content(model, contents, config):
+        if model == assistant.MODELS[0]:
+            raise errors.APIError(error_code, {})
+        return model
+
+    return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+
+
+def test_busy_model_falls_back_to_the_next_one():
+    assert assistant.generate(fake_client(503), "hi", None) == assistant.MODELS[1]
+
+
+def test_other_errors_are_not_hidden():
+    with pytest.raises(errors.APIError):
+        assistant.generate(fake_client(400), "hi", None)

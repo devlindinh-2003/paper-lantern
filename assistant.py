@@ -5,11 +5,13 @@ Run it with:  python assistant.py "How do I add a YouTube video?"
 
 import sys
 
-from google.genai import types
+from google.genai import errors, types
 
 from gemini import connect, find_store
 
-MODEL = "gemini-3.8-flash"  # has a free tier
+# All have a free tier. A busy model is skipped and the next one is asked.
+MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+ANSWER_TIMEOUT = 60_000  # milliseconds to wait for one model
 
 # Copied word for word from the brief.
 SYSTEM_PROMPT = """You are OptiBot, the customer-support bot for OptiSigns.com.
@@ -28,12 +30,29 @@ def ask(question):
 
     # File Search finds the chunks closest in meaning and gives them to the model.
     search = types.Tool(file_search=types.FileSearch(file_search_store_names=[store.name]))
-    response = client.models.generate_content(
-        model=MODEL,
-        contents=question,
-        config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT, tools=[search]),
+    config = types.GenerateContentConfig(
+        system_instruction=SYSTEM_PROMPT,
+        tools=[search],
+        # Don't retry a busy model, because the next one in the list can answer now.
+        http_options=types.HttpOptions(
+            timeout=ANSWER_TIMEOUT, retry_options=types.HttpRetryOptions(attempts=1)
+        ),
     )
+    response = generate(client, question, config)
     return response.text, source_files(response)
+
+
+def generate(client, question, config):
+    """Ask each model in turn until one answers."""
+    for model in MODELS:
+        try:
+            return client.models.generate_content(model=model, contents=question, config=config)
+        except errors.APIError as error:
+            # 429 is "over your limit" and 5xx is "busy". Anything else is a real mistake.
+            busy = error.code == 429 or error.code >= 500
+            if not busy or model == MODELS[-1]:
+                raise
+            print(f"{model} is busy, trying the next model.", file=sys.stderr)
 
 
 def source_files(response):
