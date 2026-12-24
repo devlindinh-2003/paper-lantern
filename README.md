@@ -35,6 +35,17 @@ python upload.py                 # uploads new and changed articles
 python assistant.py "How do I add a YouTube video?"
 ```
 
+## Daily job
+
+`main.py` scrapes everything again and uploads only the changes. With Docker, it runs once and exits with 0:
+
+```bash
+docker build -t main.py .
+docker run -e API_KEY=your-key main.py
+```
+
+GitHub Actions runs that same container every day at 02:17 UTC ([daily.yml](.github/workflows/daily.yml)), with the key kept in the repo's secrets. Each run logs how many articles were added, updated and skipped: **[see the daily job logs](https://github.com/devlindinh-2003/paper-lantern/actions/workflows/daily.yml)**.
+
 ## Tests
 
 ```bash
