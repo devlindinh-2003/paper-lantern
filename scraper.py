@@ -6,6 +6,7 @@ Try a few:    python scraper.py --limit 5
 
 import argparse
 import re
+from html import escape
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -22,6 +23,10 @@ ARTICLES_FOLDER = Path("articles")
 PAGE_SIZE = 100  # the most Zendesk returns in one request
 # A sales sentence that ends many articles. It would only distract the assistant.
 AD_SENTENCE = re.compile(r"OptiSigns is (?:the|a) leader in \[digital signage software\]\([^)]*\)\.[ \t]*")
+HEADING = re.compile(r"h[1-6]")
+# Two characters that never appear in an article. See mark_jump_targets.
+MARKER_START, MARKER_END = "\ue000", "\ue001"
+MARKER = re.compile(f"{MARKER_START}([0-9a-f]+){MARKER_END}")
 # The tags an image can sit in. See html_to_markdown.
 INLINE_IMAGE_PARENTS = [
     "h1", "h2", "h3", "h4", "h5", "h6", "td", "th",
@@ -68,6 +73,27 @@ def replace_videos_with_links(soup):
         video.replace_with(paragraph)
 
 
+def mark_jump_targets(soup):
+    """Keep the places that "jump to section" links such as "#Setup" point to.
+
+    The converter drops these invisible targets, so leave a marker for each one.
+    html_to_markdown swaps the markers for real targets at the end.
+    """
+    names = {unquote(link["href"][1:]) for link in soup.select('a[href^="#"]')} - {""}
+    for name in sorted(names):
+        target = soup.find(id=name) or soup.find("a", attrs={"name": name})
+        if target is None:  # the link is broken on the website too
+            continue
+        marker = f"{MARKER_START}{name.encode().hex()}{MARKER_END}"
+        heading = target if HEADING.fullmatch(target.name) else target.find_parent(HEADING)
+        if heading:  # keep the heading's own text clean
+            paragraph = soup.new_tag("p")
+            paragraph.string = marker
+            heading.insert_before(paragraph)
+        else:
+            target.insert_before(marker)
+
+
 def tidy_bold_and_italics(soup):
     """Join neighbouring bold or italic pieces, which would print as "**a****b**"."""
     # <span> only carries colours and fonts, and it hides which pieces are neighbours.
@@ -107,6 +133,8 @@ def clean_html(html):
     for tag in soup(["script", "style", "nav", "noscript", "button", "form"]):
         tag.decompose()
 
+    mark_jump_targets(soup)
+
     # Inside code, a <br> is a plain new line.
     for line_break in soup.select("pre br"):
         line_break.replace_with("\n")
@@ -137,6 +165,12 @@ def code_language(pre_tag):
     return ""
 
 
+def jump_target(marker):
+    """Turn a marker into the HTML target that Markdown uses for "#Setup" links."""
+    name = bytes.fromhex(marker[1]).decode()
+    return f'<a id="{escape(name)}"></a>'
+
+
 def html_to_markdown(html):
     """Convert an article body from HTML to Markdown. Links are kept as written."""
     markdown = markdownify(
@@ -151,6 +185,7 @@ def html_to_markdown(html):
     markdown = markdown.replace("\u00a0", " ")  # non-breaking spaces
     markdown = markdown.replace("\u200b", "")  # invisible zero-width spaces
     markdown = AD_SENTENCE.sub("", markdown)
+    markdown = MARKER.sub(jump_target, markdown)
 
     # Outside code blocks, drop trailing spaces and repeated blank lines.
     lines = []
