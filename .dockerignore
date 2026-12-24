@@ -1,0 +1,4 @@
+# Only the code and the package list go into the image, so .env never can.
+*
+!*.py
+!requirements.txt
