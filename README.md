@@ -42,4 +42,4 @@ docker build -t main.py . && docker run -e API_KEY=your-key main.py
 
 AI Studio's chat page (Playground) has no File Search option, so this is a small app made in AI Studio's Build mode from [this prompt](ai_studio_prompt.md), using the same store and system prompt.
 
-<img src="docs/assistant.png" width="360" alt="OptiBot answering 'How do I add a YouTube video?' in five bullets with an Article URL line">
+<img src="docs/assistant.png" width="340" alt="OptiBot answering 'How do I add a YouTube video?' in five bullets with an Article URL line">
