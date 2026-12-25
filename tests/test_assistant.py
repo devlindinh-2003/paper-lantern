@@ -91,3 +91,9 @@ def test_answers_with_citations_or_without_sources_are_not_changed():
     cited = "Do this.\n\nArticle URL: https://x.com/9"
     assert assistant.add_citations(answer_with_sources(cited, [1])) == cited
     assert assistant.add_citations(answer_with_sources("I don't know.", [])) == "I don't know."
+
+
+@pytest.mark.parametrize("heading", ["Article URLs:\n- ", "**Article URL**: ", "Article URL:\n* "])
+def test_citations_written_another_way_are_not_repeated(heading):
+    cited = f"Do this.\n\n{heading}https://x.com/1"
+    assert assistant.add_citations(answer_with_sources(cited, [1])) == cited
