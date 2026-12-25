@@ -69,7 +69,8 @@ def add_citations(response):
     """
     answer = response.text or "Gemini returned an empty answer. Please ask again."
     grounding = response.candidates[0].grounding_metadata if response.candidates else None
-    if "Article URL:" in answer or not grounding:
+    # Models also write "Article URLs:" above a list, or put the words in bold.
+    if re.search(r"Article URLs?\b", answer) or not grounding:
         return answer
     chunks = grounding.grounding_chunks or []
     urls = []
@@ -93,7 +94,7 @@ def source_files(response):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 2 or not sys.argv[1].strip():  # a blank question would waste a request
         raise SystemExit('Usage: python assistant.py "How do I add a YouTube video?"')
     answer, files = ask(sys.argv[1])
     print(answer)
