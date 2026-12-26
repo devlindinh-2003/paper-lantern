@@ -134,3 +134,8 @@ def test_jump_links_keep_their_targets():
         "[Setup](#Set%20up) [Limits](#Limits) [Gone](#Gone)\n\n"
         '<a id="Set up"></a>\n\n## Setup\n\n<a id="Limits"></a>\n\n## Limits\n\n## Other'
     )
+
+
+def test_space_at_the_end_of_bold_text_is_kept():
+    assert scraper.html_to_markdown("<p><strong>Note:&nbsp;</strong>The app</p>") == "**Note:** The app"
+    assert scraper.html_to_markdown("<p><strong>Note:\u00a0</strong>The app</p>") == "**Note:** The app"

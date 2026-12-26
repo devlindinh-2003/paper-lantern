@@ -128,7 +128,10 @@ def turn_callout_boxes_into_quotes(soup):
 
 def clean_html(html):
     """Remove what readers don't see, and tidy what would convert badly."""
-    soup = BeautifulSoup(html or "", "html.parser")
+    # Make non-breaking spaces normal first. The converter would drop one at the end
+    # of bold text and print "**Note:**The", where the bold no longer works.
+    html = (html or "").replace("&nbsp;", " ").replace("\u00a0", " ")
+    soup = BeautifulSoup(html, "html.parser")
 
     for tag in soup(["script", "style", "nav", "noscript", "button", "form"]):
         tag.decompose()
@@ -182,7 +185,6 @@ def html_to_markdown(html):
         # Without this, images inside headings and table cells are reduced to text.
         keep_inline_images_in=INLINE_IMAGE_PARENTS,
     )
-    markdown = markdown.replace("\u00a0", " ")  # non-breaking spaces
     markdown = markdown.replace("\u200b", "")  # invisible zero-width spaces
     markdown = AD_SENTENCE.sub("", markdown)
     markdown = MARKER.sub(jump_target, markdown)
